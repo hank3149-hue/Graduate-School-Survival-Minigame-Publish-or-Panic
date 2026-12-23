@@ -1,0 +1,33 @@
+# Actions > Publish release > Run workflow.
+# Joins the split files on the release-parts branch, checks them against SHA256SUMS.txt and publishes the release.
+name: Publish release
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Get the split files
+        run: git clone --depth 1 --branch release-parts "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git" parts
+      - name: Join and verify
+        run: sh parts/join.sh parts out
+      - name: Publish
+        run: |
+          TAG=$(cat parts/VERSION)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/* --clobber
+          else
+            gh release create "$TAG" out/* --target "$GITHUB_SHA" --title "Publish or Panic $TAG" --notes-file parts/NOTES.md
+          fi
+      - name: Download again and verify
+        run: |
+          TAG=$(cat parts/VERSION)
+          mkdir check && gh release download "$TAG" --dir check
+          cp parts/SHA256SUMS.txt check/ && cd check && sha256sum -c SHA256SUMS.txt
